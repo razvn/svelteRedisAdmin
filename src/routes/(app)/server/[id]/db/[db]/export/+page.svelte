@@ -73,13 +73,17 @@
 				{t('Import the file later from the')}
 				<a
 					class="text-primary underline underline-offset-4"
-					href={resolve(bare(dbTabHref(data.serverId, data.db, 'import')))}>{t('Import tab')}</a
+					href={resolve(bare(dbTabHref(data.serverId, data.db, 'import')))}
 				>
+					{t('Import tab')}
+				</a>
 				{t('or go back to the')}
 				<a
 					class="text-primary underline underline-offset-4"
-					href={resolve(bare(dbHref(data.serverId, data.db)))}>{t('key browser')}</a
-				>.
+					href={resolve(bare(dbHref(data.serverId, data.db)))}
+				>
+					{t('key browser')}
+				</a>.
 			</p>
 		</Card.Content>
 	</Card.Root>

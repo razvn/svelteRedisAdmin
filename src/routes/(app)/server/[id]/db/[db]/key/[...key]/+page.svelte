@@ -156,8 +156,9 @@
 					<Dialog.Content class="sm:max-w-md">
 						<Dialog.Header>
 							<Dialog.Title>{t('Rename key')}</Dialog.Title>
-							<Dialog.Description>{t('Moving the key keeps its value and TTL.')}</Dialog.Description
-							>
+							<Dialog.Description>
+								{t('Moving the key keeps its value and TTL.')}
+							</Dialog.Description>
 						</Dialog.Header>
 						<form method="POST" action="?/rename" class="flex flex-col gap-4">
 							<div class="flex flex-col gap-2">
@@ -215,9 +216,9 @@
 			<Card.Header class="border-b py-5">
 				<Card.Title>{t('Value')}</Card.Title>
 				{#if data.encoding}
-					<Card.Description
-						>{t('encoded as {encoding}', { encoding: data.encoding })}</Card.Description
-					>
+					<Card.Description>
+						{t('encoded as {encoding}', { encoding: data.encoding })}
+					</Card.Description>
 				{/if}
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-3">
@@ -263,10 +264,10 @@
 	{:else if data.value.type === 'hash'}
 		<Card.Root class="gap-0 py-0" data-testid="hash-fields">
 			<Card.Header class="border-b py-5">
-				<Card.Title
-					>{t('Fields')}
-					<span class="font-normal text-muted-foreground">({data.value.length})</span></Card.Title
-				>
+				<Card.Title>
+					{t('Fields')}
+					<span class="font-normal text-muted-foreground">({data.value.length})</span>
+				</Card.Title>
 			</Card.Header>
 			<Card.Content class="px-0">
 				{#if data.value.entries.length === 0}
@@ -360,10 +361,10 @@
 	{:else if data.value.type === 'list'}
 		<Card.Root class="gap-0 py-0" data-testid="list-items">
 			<Card.Header class="border-b py-5">
-				<Card.Title
-					>{t('Elements')}
-					<span class="font-normal text-muted-foreground">({data.value.length})</span></Card.Title
-				>
+				<Card.Title>
+					{t('Elements')}
+					<span class="font-normal text-muted-foreground">({data.value.length})</span>
+				</Card.Title>
 				{#if data.value.entries.length > 0}
 					<Card.Description>
 						{t('showing indexes {start}–{end}', {
@@ -455,10 +456,10 @@
 	{:else if data.value.type === 'set'}
 		<Card.Root class="gap-0 py-0" data-testid="set-members">
 			<Card.Header class="border-b py-5">
-				<Card.Title
-					>{t('Members')}
-					<span class="font-normal text-muted-foreground">({data.value.length})</span></Card.Title
-				>
+				<Card.Title>
+					{t('Members')}
+					<span class="font-normal text-muted-foreground">({data.value.length})</span>
+				</Card.Title>
 			</Card.Header>
 			<Card.Content class="px-0">
 				{#if data.value.members.length === 0}
@@ -523,10 +524,10 @@
 	{:else if data.value.type === 'zset'}
 		<Card.Root class="gap-0 py-0" data-testid="zset-entries">
 			<Card.Header class="border-b py-5">
-				<Card.Title
-					>{t('Sorted entries')}
-					<span class="font-normal text-muted-foreground">({data.value.length})</span></Card.Title
-				>
+				<Card.Title>
+					{t('Sorted entries')}
+					<span class="font-normal text-muted-foreground">({data.value.length})</span>
+				</Card.Title>
 			</Card.Header>
 			<Card.Content class="px-0">
 				{#if data.value.entries.length === 0}
@@ -630,10 +631,10 @@
 	{:else if data.value.type === 'stream'}
 		<Card.Root class="gap-0 py-0" data-testid="stream-entries">
 			<Card.Header class="border-b py-5">
-				<Card.Title
-					>{t('Entries')}
-					<span class="font-normal text-muted-foreground">({data.value.length})</span></Card.Title
-				>
+				<Card.Title>
+					{t('Entries')}
+					<span class="font-normal text-muted-foreground">({data.value.length})</span>
+				</Card.Title>
 			</Card.Header>
 			<Card.Content class="px-0">
 				{#if data.value.entries.length === 0}
@@ -728,9 +729,9 @@
 				<ChevronLeft />
 				{t('Previous')}
 			</Button>
-			<span class="text-sm text-muted-foreground"
-				>{t('offset {offset}', { offset: data.offset })}</span
-			>
+			<span class="text-sm text-muted-foreground">
+				{t('offset {offset}', { offset: data.offset })}
+			</span>
 			<Button
 				href={`${back}?offset=${nextOffset}`}
 				disabled={data.value.type === 'string' || data.value.length < PAGE_SIZE}

@@ -117,8 +117,9 @@
 		<Card.Root class="gap-0 py-0">
 			<Card.Header class="border-b py-5">
 				<Card.Title>{t('Keyspace')}</Card.Title>
-				<Card.Description>{t('Keys, expiring keys and average TTL per database.')}</Card.Description
-				>
+				<Card.Description>
+					{t('Keys, expiring keys and average TTL per database.')}
+				</Card.Description>
 			</Card.Header>
 			<Card.Content class="px-0">
 				<Table.Root>

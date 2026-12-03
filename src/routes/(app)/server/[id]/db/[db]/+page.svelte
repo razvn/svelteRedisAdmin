@@ -369,8 +369,9 @@
 													{keyText}
 												</a>
 											{:else}
-												<span class="block truncate font-mono text-muted-foreground">{keyText}</span
-												>
+												<span class="block truncate font-mono text-muted-foreground">
+													{keyText}
+												</span>
 												<Badge variant="muted" class="mt-1">{t('binary name')}</Badge>
 											{/if}
 										</Table.Cell>

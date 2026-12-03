@@ -86,9 +86,9 @@
 	<Card.Root class="gap-0 py-0">
 		<Card.Header class="flex-row items-center justify-between gap-4 border-b py-5">
 			<Card.Title>{t('Parameters')}</Card.Title>
-			<Badge variant="muted"
-				>{t('{shown} of {total}', { shown: filtered.length, total: data.entries.length })}</Badge
-			>
+			<Badge variant="muted">
+				{t('{shown} of {total}', { shown: filtered.length, total: data.entries.length })}
+			</Badge>
 		</Card.Header>
 		<Card.Content class="px-0">
 			<form method="GET" action={basePath} class="flex gap-2 border-b p-5" role="search">
