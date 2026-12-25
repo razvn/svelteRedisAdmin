@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 import { RESP_TYPES } from 'redis';
 import { createConnection, type RedisConnection } from './connection.ts';
 import { exportKeys, importDump, importDumpSchema } from './dump.ts';
-import { EXCLUDE_KNOWN_FINDINGS, isUtf8, redisBytes } from '#lib/value.arbitraries.ts';
+import { redisBytes } from '#lib/value.arbitraries.ts';
 
 // Formal check (generated inputs) for the promise in dump.ts: restoring the JSON export of a database
 // reproduces every exported key byte for byte. Each run writes a generated set of keys into db 0 with raw
@@ -55,16 +55,6 @@ const streamAny = fc.record({
 	entries: fc.array(fieldPairs, { minLength: 1, maxLength: 3 }),
 	trim: fc.boolean()
 });
-// Random streams nearly always hit F3/F5, so filtering them would skip almost every case: in exclude
-// mode build streams with distinct UTF-8 field names that are never emptied instead.
-const utf8Name = fc.string({ unit: 'binary', maxLength: 8 }).map((t) => Buffer.from(t, 'utf8'));
-const streamAvoidingKnown = fc.record({
-	entries: fc.array(
-		uniqueBy(fc.tuple(utf8Name, redisBytes), ([f]) => hex(f), 1, 3),
-		{ minLength: 1, maxLength: 3 }
-	),
-	trim: fc.constant(false)
-});
 
 /** Generated contents per type, as plain data so a counterexample prints as bytes. */
 const dataByType = {
@@ -73,7 +63,7 @@ const dataByType = {
 	list: fc.array(redisBytes, { minLength: 1, maxLength: 6 }),
 	set: uniqueBy(redisBytes, hex, 1, 5),
 	zset: uniqueBy(fc.tuple(redisBytes, score), ([m]) => hex(m), 1, 5),
-	stream: EXCLUDE_KNOWN_FINDINGS ? streamAvoidingKnown : streamAny
+	stream: streamAny
 } as const;
 
 type GenType = keyof typeof dataByType;
@@ -91,42 +81,6 @@ const keysOf = (type: GenType) =>
 		1,
 		4
 	);
-
-/**
- * Which open finding (see value.arbitraries.ts) a generated key would hit, or null. Only consulted with
- * SRA_KNOWN_FINDINGS=exclude.
- *   F2 a hash field name is not valid UTF-8 (HGETALL comes back as an object: names decoded lossily)
- *   F3 a stream field name is not valid UTF-8 or repeats in one entry (same object decoding)
- *   F4 a zset score is +/-inf (JSON has no Infinity: exported as null, import rejects it)
- *   F5 an empty stream (importDump writes nothing, the key is not recreated)
- */
-function knownFinding(k: GenKey): string | null {
-	switch (k.type) {
-		case 'string':
-		case 'list':
-		case 'set':
-			return null;
-		case 'hash': {
-			const pairs = k.data as [Bytes, Bytes][];
-			return pairs.some(([f]) => !isUtf8(f)) ? 'F2' : null;
-		}
-		case 'zset': {
-			const entries = k.data as [Bytes, number][];
-			return entries.some(([, s]) => !Number.isFinite(s)) ? 'F4' : null;
-		}
-		case 'stream': {
-			const { entries, trim } = k.data as { entries: [Bytes, Bytes][][]; trim: boolean };
-			const names = (pairs: [Bytes, Bytes][]) => pairs.map(([f]) => hex(f));
-			if (
-				entries.some(
-					(pairs) => pairs.some(([f]) => !isUtf8(f)) || new Set(names(pairs)).size < pairs.length
-				)
-			)
-				return 'F3';
-			return trim ? 'F5' : null;
-		}
-	}
-}
 
 /** Create one generated key with raw commands (independent of the app's writers). */
 async function writeKey(raw: Raw, key: Bytes, k: GenKey) {
@@ -161,9 +115,10 @@ async function writeKey(raw: Raw, key: Bytes, k: GenKey) {
 }
 
 /** Canonical, comparable snapshot of one key read with raw commands (no app code involved). */
-async function snapshot(raw: Raw, key: Bytes, ignoreStreamIds: boolean) {
+async function snapshot(raw: Raw, key: Bytes) {
 	const type = String(await raw(['TYPE', key]));
 	const pairs = (flat: Bytes[]) => {
+		if (!Array.isArray(flat)) throw new Error('Expected a flat reply');
 		const out: [string, string][] = [];
 		for (let i = 0; i < flat.length; i += 2) out.push([hex(flat[i]), hex(flat[i + 1])]);
 		return out;
@@ -183,14 +138,16 @@ async function snapshot(raw: Raw, key: Bytes, ignoreStreamIds: boolean) {
 			value = ((await raw(['SMEMBERS', key])) as Bytes[]).map(hex).sort();
 			break;
 		case 'zset':
-			value = pairs((await raw(['ZRANGE', key, '0', '-1', 'WITHSCORES'])) as Bytes[]).map(
-				([m, s]) => [m, Number(Buffer.from(s, 'hex').toString()) + 0] // + 0 folds -0 into 0
+			// RESP3 (node-redis 6) replies [member, score] pairs with the score as a number.
+			value = ((await raw(['ZRANGE', key, '0', '-1', 'WITHSCORES'])) as [Bytes, number][]).map(
+				([m, s]) => [hex(m), s + 0] // + 0 folds -0 into 0
 			);
 			break;
 		case 'stream':
-			value = ((await raw(['XRANGE', key, '-', '+'])) as [Bytes, Bytes[]][]).map(([id, flat]) =>
-				ignoreStreamIds ? pairs(flat) : [String(id), pairs(flat)]
-			);
+			value = ((await raw(['XRANGE', key, '-', '+'])) as [Bytes, Bytes[]][]).map(([id, flat]) => [
+				String(id),
+				pairs(flat)
+			]);
 			break;
 	}
 	return { type, value, ttl: Number(await raw(['TTL', key])) };
@@ -225,7 +182,10 @@ describe.skipIf(!available.ok)('export -> import round-trip (property, integrati
 		dst = await createConnection(SERVER, DST_DB);
 		// Bulk replies as Buffers, so binary names and values are compared byte for byte. (sendCommand
 		// ignores the withCommandOptions view used by the app; the mapping must be passed per call.)
-		const asBuffers = { typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer } };
+		// Maps as flat lists: the default (an object) mangles names and makes `pairs()` see nothing.
+		const asBuffers = {
+			typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer, [RESP_TYPES.MAP]: Array }
+		};
 		rawSrc = (args) => src.sendCommand(args, asBuffers);
 		rawDst = (args) => dst.sendCommand(args, asBuffers);
 		await clean();
@@ -238,8 +198,7 @@ describe.skipIf(!available.ok)('export -> import round-trip (property, integrati
 	});
 
 	/** P(type): for every generated db state of that type, import(JSON(export(state))) reproduces it. */
-	async function roundTrip(keys: GenKey[], ignoreStreamIds: boolean) {
-		fc.pre(!(EXCLUDE_KNOWN_FINDINGS && keys.some((k) => knownFinding(k) !== null)));
+	async function roundTrip(keys: GenKey[]) {
 		await clean();
 		const names = keys.map((k) => Buffer.concat([Buffer.from(PREFIX), k.suffix]));
 		for (const [i, k] of keys.entries()) await writeKey(rawSrc, names[i], k);
@@ -247,8 +206,8 @@ describe.skipIf(!available.ok)('export -> import round-trip (property, integrati
 		const result = await importDump(dst, importDumpSchema.parse(JSON.parse(JSON.stringify(dump))));
 		expect(result.errors).toEqual([]);
 		for (const name of names) {
-			const before = await snapshot(rawSrc, name, ignoreStreamIds);
-			const after = await snapshot(rawDst, name, ignoreStreamIds);
+			const before = await snapshot(rawSrc, name);
+			const after = await snapshot(rawDst, name);
 			expect({ key: hex(name), type: after.type, value: after.value }).toEqual({
 				key: hex(name),
 				type: before.type,
@@ -262,17 +221,9 @@ describe.skipIf(!available.ok)('export -> import round-trip (property, integrati
 	for (const type of Object.keys(dataByType) as GenType[]) {
 		test(`${type} keys survive export -> import byte for byte`, async () => {
 			await fc.assert(
-				fc.asyncProperty(keysOf(type), (keys) => roundTrip(keys, true)),
+				fc.asyncProperty(keysOf(type), (keys) => roundTrip(keys)),
 				{ numRuns: RUNS, seed: SEED }
 			);
 		});
 	}
-
-	// F6: importDump re-adds stream entries with XADD '*', so every entry gets a new ID.
-	test.skipIf(EXCLUDE_KNOWN_FINDINGS)('stream entry IDs survive export -> import', async () => {
-		await fc.assert(
-			fc.asyncProperty(keysOf('stream'), (keys) => roundTrip(keys, false)),
-			{ numRuns: RUNS, seed: SEED }
-		);
-	});
 });

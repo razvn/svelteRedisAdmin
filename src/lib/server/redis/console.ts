@@ -1,3 +1,4 @@
+import { RESP_TYPES } from 'redis';
 import type { RedisConnection } from './connection.ts';
 import { toWireValue } from '#lib/value.ts';
 
@@ -198,7 +199,9 @@ export async function runCommands(
 
 		const started = performance.now();
 		try {
-			const reply = await client.sendCommand(tokens);
+			// Maps (HGETALL, CONFIG GET) as `Map`: the default is a plain object, which encodeReply cannot tell
+			// from anything else.
+			const reply = await client.sendCommand(tokens, { typeMapping: { [RESP_TYPES.MAP]: Map } });
 			results.push({
 				command: tokens,
 				ok: true,

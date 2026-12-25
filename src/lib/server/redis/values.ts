@@ -1,4 +1,4 @@
-import { buffers } from './type-mapping.ts';
+import { BUFFER_TYPE_MAPPING, buffers, FLAT_BUFFER_TYPE_MAPPING } from './type-mapping.ts';
 import { toWireValue, fromWireValue, type WireValue } from '#lib/value.ts';
 import type { KeyType } from './keys.ts';
 import type { RedisConnection } from './connection.ts';
@@ -111,7 +111,9 @@ export async function readKeyValue(
 		}
 		case 'hash': {
 			const length = Number(await raw.hLen(key));
-			const entries = pairEntries(await raw.hGetAll(key))
+			// As a flat list: node-redis decodes the keys of a map to strings, which mangles binary names.
+			const flat = client.withCommandOptions({ typeMapping: FLAT_BUFFER_TYPE_MAPPING });
+			const entries = pairEntries(await flat.hGetAll(key))
 				.slice(offset, offset + count)
 				.map(([field, value]) => ({
 					field: toWireValue(field),
@@ -138,11 +140,11 @@ export async function readKeyValue(
 		}
 		case 'zset': {
 			const length = Number(await raw.zCard(key));
-			const all = (await raw.zRangeWithScores(key, 0, -1)) as unknown as {
+			const page = (await raw.zRangeWithScores(key, offset, offset + count - 1)) as unknown as {
 				value: Buffer;
 				score: number | string;
 			}[];
-			const entries = all.slice(offset, offset + count).map((entry) => ({
+			const entries = page.map((entry) => ({
 				member: toWireValue(entry.value),
 				score: Number(entry.score)
 			}));
@@ -150,13 +152,15 @@ export async function readKeyValue(
 		}
 		case 'stream': {
 			const length = Number(await raw.xLen(key));
-			const all = (await raw.xRange(key, '-', '+')) as unknown as {
-				id: string;
-				message: unknown;
-			}[];
-			const entries = all.slice(offset, offset + count).map((entry) => ({
-				id: String(entry.id),
-				fields: pairEntries(entry.message).map(([name, value]) => ({
+			// Raw XRANGE: xRange() turns the fields into an object, which mangles names that are not UTF-8
+			// and collapses repeated ones. (sendCommand ignores the buffers() view, hence the mapping.)
+			const all = (await client.sendCommand(
+				['XRANGE', key, '-', '+', 'COUNT', String(offset + count)],
+				{ typeMapping: BUFFER_TYPE_MAPPING }
+			)) as unknown as [id: Buffer, fields: Buffer[]][];
+			const entries = all.slice(offset).map(([id, fields]) => ({
+				id: String(id),
+				fields: pairEntries(fields).map(([name, value]) => ({
 					name: toWireValue(name),
 					value: toWireValue(value)
 				}))
@@ -187,6 +191,21 @@ export async function hashSetField(
 	value: WireValue
 ): Promise<void> {
 	await client.hSet(key, fromWireValue(field), fromWireValue(value));
+}
+
+export async function hashSetFields(
+	client: RedisConnection,
+	key: Buffer,
+	entries: HashEntry[]
+): Promise<void> {
+	if (entries.length === 0) return;
+	await client.hSet(
+		key,
+		entries.map((entry): [Buffer, Buffer] => [
+			fromWireValue(entry.field),
+			fromWireValue(entry.value)
+		])
+	);
 }
 
 export async function hashDeleteField(
@@ -252,9 +271,12 @@ export async function setRemove(
 export async function zSetAdd(
 	client: RedisConnection,
 	key: Buffer,
-	entry: ZSetEntry
+	entry: ZSetEntry | ZSetEntry[]
 ): Promise<void> {
-	await client.zAdd(key, { score: entry.score, value: fromWireValue(entry.member) });
+	const members = [entry]
+		.flat()
+		.map(({ score, member }) => ({ score, value: fromWireValue(member) }));
+	if (members.length > 0) await client.zAdd(key, members);
 }
 
 export async function zSetRemove(
@@ -272,16 +294,25 @@ export async function zSetRemove(
 export async function streamAdd(
 	client: RedisConnection,
 	key: Buffer,
-	fields: { name: WireValue; value: WireValue }[]
+	fields: { name: WireValue; value: WireValue }[],
+	/** Entry ID; `*` lets Redis pick one. An explicit ID must be above the stream's last one. */
+	id = '*'
 ): Promise<void> {
 	if (fields.length === 0) throw new Error('A stream entry needs at least one field');
-	await client.xAdd(
+	// Raw XADD: xAdd() takes an object, which cannot hold binary or repeated field names.
+	await client.sendCommand([
+		'XADD',
 		key,
-		'*',
-		Object.fromEntries(
-			fields.map((field) => [fromWireValue(field.name), fromWireValue(field.value)])
-		)
-	);
+		id,
+		...fields.flatMap((field) => [fromWireValue(field.name), fromWireValue(field.value)])
+	]);
+}
+
+/** Create a stream without entries (`XGROUP CREATE ... MKSTREAM` is the only command that can). */
+export async function streamCreateEmpty(client: RedisConnection, key: Buffer): Promise<void> {
+	const group = 'svelteRedisAdmin:import';
+	await client.xGroupCreate(key, group, '$', { MKSTREAM: true });
+	await client.xGroupDestroy(key, group);
 }
 
 export async function streamDelete(

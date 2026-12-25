@@ -24,19 +24,3 @@ export const redisBytes = fc
 		{ maxLength: 6 }
 	)
 	.map((chunks) => Buffer.concat(chunks));
-
-/**
- * Known findings of the round-trip properties, still open in the product code. By default the properties
- * generate these inputs and fail on them. With `SRA_KNOWN_FINDINGS=exclude` they skip them, so a new
- * regression is not hidden behind an old finding. Delete a finding's predicate when it is fixed.
- */
-export const EXCLUDE_KNOWN_FINDINGS = process.env['SRA_KNOWN_FINDINGS'] === 'exclude';
-
-export const isUtf8 = (b: Uint8Array) => {
-	try {
-		new TextDecoder('utf-8', { fatal: true }).decode(b);
-		return true;
-	} catch {
-		return false;
-	}
-};

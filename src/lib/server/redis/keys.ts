@@ -31,16 +31,18 @@ export async function scanPage(
 		TYPE: options.type && options.type !== 'unknown' ? options.type : undefined
 	});
 	const nextCursor = Number(reply.cursor);
-	const keys: KeyListItem[] = [];
-	// With the buffers view SCAN's key names come back as Buffers (binary-safe).
-	for (const name of reply.keys as unknown as Buffer[]) {
-		const type = (await raw.type(name)) as unknown;
-		keys.push({
-			key: toWireValue(name),
-			type: KNOWN_TYPES.has(type as string) ? (type as KeyType) : 'unknown',
-			ttl: Number(await raw.ttl(name))
-		});
-	}
+	// With the buffers view SCAN's key names come back as Buffers (binary-safe). Commands issued together
+	// are pipelined by node-redis: one round trip for the page instead of two per key.
+	const keys = await Promise.all(
+		(reply.keys as unknown as Buffer[]).map(async (name): Promise<KeyListItem> => {
+			const [type, ttl] = await Promise.all([raw.type(name) as Promise<unknown>, raw.ttl(name)]);
+			return {
+				key: toWireValue(name),
+				type: KNOWN_TYPES.has(type as string) ? (type as KeyType) : 'unknown',
+				ttl: Number(ttl)
+			};
+		})
+	);
 	return { cursor: nextCursor, keys };
 }
 

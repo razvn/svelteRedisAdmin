@@ -55,14 +55,9 @@ async function payload(request: Request): Promise<Record<string, string>> {
 	return data;
 }
 
-function parseOr400<T>(
-	parsed: { success: true; data: T } | { success: false; error: { issues: { message: string }[] } },
-	t: (msgid: string) => string
-): T {
-	if (!parsed.success) {
-		throw fail(400, { error: t(parsed.error.issues[0]?.message ?? 'Invalid input') });
-	}
-	return parsed.data;
+/** The first problem of a rejected form, shown next to it (`return` it: Kit refuses a thrown `fail`). */
+function invalid(issues: z.core.$ZodIssue[], t: (msgid: string) => string) {
+	return fail(400, { error: t(issues[0]?.message ?? 'Invalid input') });
 }
 
 function backToKey(serverId: string, db: number, key: string, offset: number): never {
@@ -126,10 +121,16 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const value = parseOr400(z.object({ value: z.string().max(MAX_VALUE) }).safeParse(data), t);
+		const value = z.object({ value: z.string().max(MAX_VALUE) }).safeParse(data);
+		if (!value.success) return invalid(value.error.issues, t);
 		// SET removes the expiry — read the TTL first and re-apply it.
 		const ttl = Number(await buffers(ctx.client).ttl(ctx.keyBuf));
-		await setString(ctx.client, ctx.keyBuf, { kind: 'text', text: value.value }, ttl > 0 ? ttl : 0);
+		await setString(
+			ctx.client,
+			ctx.keyBuf,
+			{ kind: 'text', text: value.data.value },
+			ttl > 0 ? ttl : 0
+		);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -138,13 +139,11 @@ export const actions: Actions = {
 		const t = locals.i18n.t;
 		const data = await payload(request);
 		// Empty input (or 0) persists the key.
-		const seconds = parseOr400(
-			z
-				.object({ seconds: z.coerce.number().int().min(0).max(2_147_483_647).catch(0) })
-				.safeParse(data),
-			t
-		);
-		await expireKey(ctx.client, ctx.keyBuf, seconds.seconds);
+		const seconds = z
+			.object({ seconds: z.coerce.number().int().min(0).max(2_147_483_647).catch(0) })
+			.safeParse(data);
+		if (!seconds.success) return invalid(seconds.error.issues, t);
+		await expireKey(ctx.client, ctx.keyBuf, seconds.data.seconds);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -152,8 +151,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const name = parseOr400(z.object({ name: keyNameSchema }).safeParse(data), t);
-		const to = Buffer.from(name.name, 'utf8');
+		const name = z.object({ name: keyNameSchema }).safeParse(data);
+		if (!name.success) return invalid(name.error.issues, t);
+		const to = Buffer.from(name.data.name, 'utf8');
 		if (await ctx.client.exists(to)) {
 			return fail(400, { error: t('A key with this name already exists') });
 		}
@@ -162,7 +162,7 @@ export const actions: Actions = {
 		} catch {
 			return fail(400, { error: t('Could not rename the key') });
 		}
-		redirect(303, keyHref(ctx.serverId, ctx.db, name.name));
+		redirect(303, keyHref(ctx.serverId, ctx.db, name.data.name));
 	},
 
 	delete: async ({ locals, params }) => {
@@ -175,15 +175,15 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(
-			z.object({ field: fieldSchema, value: z.string().max(MAX_VALUE) }).safeParse(data),
-			t
-		);
+		const parsed = z
+			.object({ field: fieldSchema, value: z.string().max(MAX_VALUE) })
+			.safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
 		await hashSetField(
 			ctx.client,
 			ctx.keyBuf,
-			{ kind: 'text', text: parsed.field },
-			{ kind: 'text', text: parsed.value }
+			{ kind: 'text', text: parsed.data.field },
+			{ kind: 'text', text: parsed.data.value }
 		);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
@@ -192,8 +192,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(z.object({ field: fieldSchema }).safeParse(data), t);
-		await hashDeleteField(ctx.client, ctx.keyBuf, { kind: 'text', text: parsed.field });
+		const parsed = z.object({ field: fieldSchema }).safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await hashDeleteField(ctx.client, ctx.keyBuf, { kind: 'text', text: parsed.data.field });
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -201,11 +202,14 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(
-			z.object({ index: indexSchema, value: z.string().max(MAX_VALUE) }).safeParse(data),
-			t
-		);
-		await listSetIndex(ctx.client, ctx.keyBuf, parsed.index, { kind: 'text', text: parsed.value });
+		const parsed = z
+			.object({ index: indexSchema, value: z.string().max(MAX_VALUE) })
+			.safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await listSetIndex(ctx.client, ctx.keyBuf, parsed.data.index, {
+			kind: 'text',
+			text: parsed.data.value
+		});
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -213,8 +217,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(z.object({ index: indexSchema }).safeParse(data), t);
-		await listDeleteIndex(ctx.client, ctx.keyBuf, parsed.index);
+		const parsed = z.object({ index: indexSchema }).safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await listDeleteIndex(ctx.client, ctx.keyBuf, parsed.data.index);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -222,8 +227,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(z.object({ value: memberSchema }).safeParse(data), t);
-		await listPush(ctx.client, ctx.keyBuf, 'tail', [{ kind: 'text', text: parsed.value }]);
+		const parsed = z.object({ value: memberSchema }).safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await listPush(ctx.client, ctx.keyBuf, 'tail', [{ kind: 'text', text: parsed.data.value }]);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -231,8 +237,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(z.object({ member: memberSchema }).safeParse(data), t);
-		await setAdd(ctx.client, ctx.keyBuf, [{ kind: 'text', text: parsed.member }]);
+		const parsed = z.object({ member: memberSchema }).safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await setAdd(ctx.client, ctx.keyBuf, [{ kind: 'text', text: parsed.data.member }]);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -240,8 +247,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(z.object({ member: memberSchema }).safeParse(data), t);
-		await setRemove(ctx.client, ctx.keyBuf, [{ kind: 'text', text: parsed.member }]);
+		const parsed = z.object({ member: memberSchema }).safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await setRemove(ctx.client, ctx.keyBuf, [{ kind: 'text', text: parsed.data.member }]);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -249,13 +257,13 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(
-			z.object({ member: memberSchema, score: z.coerce.number().finite() }).safeParse(data),
-			t
-		);
+		const parsed = z
+			.object({ member: memberSchema, score: z.coerce.number().finite() })
+			.safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
 		await zSetAdd(ctx.client, ctx.keyBuf, {
-			member: { kind: 'text', text: parsed.member },
-			score: parsed.score
+			member: { kind: 'text', text: parsed.data.member },
+			score: parsed.data.score
 		});
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
@@ -264,8 +272,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(z.object({ member: memberSchema }).safeParse(data), t);
-		await zSetRemove(ctx.client, ctx.keyBuf, [{ kind: 'text', text: parsed.member }]);
+		const parsed = z.object({ member: memberSchema }).safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await zSetRemove(ctx.client, ctx.keyBuf, [{ kind: 'text', text: parsed.data.member }]);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
 
@@ -273,12 +282,15 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(
-			z.object({ name: fieldSchema, value: z.string().max(MAX_VALUE) }).safeParse(data),
-			t
-		);
+		const parsed = z
+			.object({ name: fieldSchema, value: z.string().max(MAX_VALUE) })
+			.safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
 		await streamAdd(ctx.client, ctx.keyBuf, [
-			{ name: { kind: 'text', text: parsed.name }, value: { kind: 'text', text: parsed.value } }
+			{
+				name: { kind: 'text', text: parsed.data.name },
+				value: { kind: 'text', text: parsed.data.value }
+			}
 		]);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	},
@@ -287,8 +299,9 @@ export const actions: Actions = {
 		const ctx = await keyContext(locals, params);
 		const t = locals.i18n.t;
 		const data = await payload(request);
-		const parsed = parseOr400(z.object({ id: z.string().min(1) }).safeParse(data), t);
-		await streamDelete(ctx.client, ctx.keyBuf, [parsed.id]);
+		const parsed = z.object({ id: z.string().min(1) }).safeParse(data);
+		if (!parsed.success) return invalid(parsed.error.issues, t);
+		await streamDelete(ctx.client, ctx.keyBuf, [parsed.data.id]);
 		backToKey(ctx.serverId, ctx.db, ctx.key, offsetOf(data));
 	}
 };

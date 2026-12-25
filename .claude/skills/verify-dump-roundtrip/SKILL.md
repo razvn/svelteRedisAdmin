@@ -29,29 +29,25 @@ streams. Uniform random bytes almost never reach those cases.
 
 ```bash
 pnpm db:up                                       # Redis on :33380 (REDIS_TEST_PORT overrides)
-pnpm verify:dump                                 # findings mode: fails on every open finding
-SRA_KNOWN_FINDINGS=exclude pnpm verify:dump      # regression mode: skips open findings, must pass
+pnpm verify:dump                                 # must pass
 SRA_FC_SEED=12345 pnpm verify:dump               # other cases than the fixed default seed
 ```
 
 About 10 s. It runs the Vitest project `formal` (`vite.config.ts`), which holds
 `src/lib/value.roundtrip.formal.ts` (codec, 5000 cases per property) and
 `src/lib/server/redis/dump.roundtrip.formal.ts` (40 generated databases per key type, 1-4 keys each,
-1-6 entries per key). They are kept out of `pnpm test` and `pnpm test:integration`, which they would turn
-red while findings are open.
+1-6 entries per key). They are a separate project because they are slower and need Redis.
 
 **A skipped dump file is not a pass.** If Redis is unreachable the dump properties are skipped
-(`describe.skipIf`), and Vitest prints `skipped` for them. Regression mode must show
-`8 passed | 1 skipped (9)`, where the one skip is the stream-ID property (F6). Anything else skipped means
-Redis was not reached.
+(`describe.skipIf`), and Vitest prints `skipped` for them. A full run shows `8 passed (8)`; anything
+skipped means Redis was not reached.
 
 The dump properties write only `sra_test:dumprt:<pid>:*` keys into db 0 (source) and db 1 (target) and
 delete them afterwards. Nothing is flushed, so they are safe next to the dev seed and other tests.
 
 ## When a change needs this check
 
-Run regression mode on every change to a covered function (see Coverage). Run findings mode when you
-fix a finding, and check that its counterexample is gone.
+Run it on every change to a covered function (see Coverage), with the default seed and a few others.
 
 ## Reading a failure
 
@@ -68,7 +64,7 @@ diff. Values in the diff are hex.
 
 To tell it in the code's words: find which step changed the bytes. `exportKeys` reads them with
 `readKeyValue`, then `toWireValue` encodes, JSON and `importDumpSchema` carry the dump, and `importDump`
-writes it back with `setString`/`hashSetField`/`listPush`/`setAdd`/`zSetAdd`/`streamAdd` and `expireKey`.
+writes it back with `setString`/`hashSetFields`/`listPush`/`setAdd`/`zSetAdd`/`streamAdd` and `expireKey`.
 
 **Real bug or modeling error?** The harness writes and reads with raw commands (`sendCommand` with a
 Buffer type mapping passed per call), never with the app's readers or writers. So a difference between
@@ -77,23 +73,21 @@ counterexample by hand: `docker exec sra-redis1 redis-cli -n 0` to create it, th
 through the UI (or `verify-sra`), then compare with `redis-cli`. If the harness disagrees with
 `redis-cli`, fix the harness. Never weaken a property or remove a generator case to make it pass.
 
-## Open findings (as of 4a611cb)
+## Findings, all fixed
 
-Each is excluded in regression mode by `knownFinding()` (dump) or `startsWithBom` (codec). Delete the
-exclusion in the same change that fixes the finding.
+No open finding: every property must pass without exclusions.
 
-| ID  | What breaks                                                                                                                                                                       | Minimal counterexample                                     |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| F2  | A hash field name that is not valid UTF-8 is decoded lossily. node-redis returns HGETALL as an object, so `rawPairs` (values.ts) gets string keys and the bytes are already gone. | field `C0 AF` (with a 2nd field `""`) does not come back   |
-| F3  | Stream field names: the same object decoding (`xRange` message) mangles non-UTF-8 names and collapses repeated names in one entry. Export keeps only the last pair.               | entry `a=1 a=2` comes back as `a=2`; name `FF` as `U+FFFD` |
-| F4  | A zset score of `inf`/`-inf` exports as `null` (JSON has no Infinity), and `importDumpSchema`/`z.number().finite()` rejects the key on import.                                    | member `""` with score `+inf`                              |
-| F5  | An empty stream (exists, 0 entries) exports with `entries: []`, so `importDump` writes nothing and the key is gone.                                                               | `XADD` then `XTRIM MAXLEN 0`                               |
-| F6  | Stream entry IDs are not preserved: `streamAdd` uses `XADD key *`, so every entry gets a new ID.                                                                                  | any stream                                                 |
+| ID  | What broke                                                   | Fix                                                                 |
+| --- | ------------------------------------------------------------ | ------------------------------------------------------------------- |
+| F1  | A leading UTF-8 BOM was stripped                             | `toWireValue` passes `ignoreBOM: true`                              |
+| F2  | Hash field names that are not UTF-8 were decoded lossily     | HGETALL read as a flat list (`FLAT_BUFFER_TYPE_MAPPING`)            |
+| F3  | Stream field names: same decoding, and repeated names merged | raw `XRANGE`/`XADD` with flat field lists (values.ts)               |
+| F4  | A zset score of `inf`/`-inf` was exported as `null`          | exported as the strings `inf`/`-inf`, accepted by the import schema |
+| F5  | An empty stream was not recreated                            | `streamCreateEmpty` (`XGROUP CREATE ... MKSTREAM`, then destroy)    |
+| F6  | Stream entries got new IDs                                   | `importDump` passes the exported ID to `XADD`                       |
 
-Fixed: F1 (a value, field or member starting with the UTF-8 BOM lost those 3 bytes, because
-`TextDecoder` strips a leading BOM; `toWireValue` now passes `ignoreBOM: true`). The codec properties and
-the string/list/set dump properties now pass in findings mode, and `src/lib/value.test.ts` pins the case.
-F3 was confirmed with a direct export of such a stream.
+Importing onto a stream that already holds these (or later) IDs is reported as an error for that key:
+Redis only appends IDs above the last one.
 
 ## Scope: what a pass covers and what it does not
 
@@ -117,13 +111,13 @@ Not covered:
 
 Last confirmed that the check describes the code at commit **4a611cb** (2026-11-02, includes the F1 fix).
 
-| File                                   | Functions the check relies on                                                                                                      |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/value.ts`                     | `toWireValue`, `fromWireValue`                                                                                                     |
-| `src/lib/server/redis/dump.ts`         | `exportKeys`, `importDumpSchema`, `valueSchemas`, `importDump`                                                                     |
-| `src/lib/server/redis/values.ts`       | `readKeyValue`, `pairEntries`, `rawPairs`, `memberList`, `setString`, `hashSetField`, `listPush`, `setAdd`, `zSetAdd`, `streamAdd` |
-| `src/lib/server/redis/keys.ts`         | `scanPage`, `expireKey`                                                                                                            |
-| `src/lib/server/redis/type-mapping.ts` | `buffers`                                                                                                                          |
+| File                                   | Functions the check relies on                                                                                                                            |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/value.ts`                     | `toWireValue`, `fromWireValue`                                                                                                                           |
+| `src/lib/server/redis/dump.ts`         | `exportKeys`, `importDumpSchema`, `valueSchemas`, `importDump`                                                                                           |
+| `src/lib/server/redis/values.ts`       | `readKeyValue`, `pairEntries`, `rawPairs`, `memberList`, `setString`, `hashSetFields`, `listPush`, `setAdd`, `zSetAdd`, `streamAdd`, `streamCreateEmpty` |
+| `src/lib/server/redis/keys.ts`         | `scanPage`, `expireKey`                                                                                                                                  |
+| `src/lib/server/redis/type-mapping.ts` | `buffers`, `BUFFER_TYPE_MAPPING`, `FLAT_BUFFER_TYPE_MAPPING`                                                                                             |
 
 To see whether the check may be stale:
 
@@ -132,15 +126,15 @@ git diff --stat 4a611cb -- src/lib/value.ts src/lib/server/redis/dump.ts src/lib
 ```
 
 If that shows changes, re-read the changed functions against the generators and the snapshot before
-trusting a pass. Look for: a new key type, a new dump field (for example stream IDs once F6 is fixed),
+trusting a pass. Look for: a new key type, a new dump field,
 a changed TTL rule, or a new reader path. Extend `dataByType`, `writeKey` and `snapshot` in
 `dump.roundtrip.formal.ts` to match. Move the commit above forward only after you have confirmed that
-the check describes the code at the new commit and regression mode passes.
+the check describes the code at the new commit and it passes.
 
 ## Proving a change to the check itself
 
 After editing a generator, the snapshot or an exclusion, make a scratch break in the real code that the
-property should catch, and confirm it fails in regression mode. Examples that were caught when this check
+property should catch, and confirm it fails. Examples that were caught when this check
 was built: reversing the list sort in `importDump` (counterexample: a 2-element list), and
 `fatal: false` in `toWireValue` (counterexample: `80`). Then restore the file with `git checkout -- <file>`
-and confirm regression mode passes again.
+and confirm it passes again.

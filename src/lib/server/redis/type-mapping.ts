@@ -9,8 +9,14 @@ import {
 } from 'redis';
 
 /** Type mapping that returns bulk strings (`$` replies) as Buffers. */
-const BUFFER_TYPE_MAPPING: TypeMapping = {
+export const BUFFER_TYPE_MAPPING: TypeMapping = {
 	[RESP_TYPES.BLOB_STRING]: Buffer
+};
+
+/** The same, with maps (`%` replies, HGETALL) as flat `[name, value, ...]` lists so names stay Buffers too. */
+export const FLAT_BUFFER_TYPE_MAPPING: TypeMapping = {
+	...BUFFER_TYPE_MAPPING,
+	[RESP_TYPES.MAP]: Array
 };
 
 /**

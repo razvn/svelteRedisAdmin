@@ -4,11 +4,13 @@ import { scanPage, expireKey, type KeyType } from './keys.ts';
 import {
 	readKeyValue,
 	setString,
-	hashSetField,
+	hashSetFields,
 	listPush,
 	setAdd,
 	zSetAdd,
-	streamAdd
+	streamAdd,
+	streamCreateEmpty,
+	type KeyValue
 } from './values.ts';
 import type { RedisConnection } from './connection.ts';
 
@@ -38,6 +40,18 @@ export interface ExportDump {
 export const MAX_EXPORT_KEYS = 50_000;
 export const MAX_EXPORT_ENTRIES = 1000;
 
+/** JSON has no Infinity: `inf`/`-inf` scores travel as strings, like Redis writes them. */
+function toDumpValue(value: KeyValue): unknown {
+	if (value.type !== 'zset') return value;
+	return {
+		...value,
+		entries: value.entries.map(({ member, score }) => ({
+			member,
+			score: Number.isFinite(score) ? score : score > 0 ? 'inf' : '-inf'
+		}))
+	};
+}
+
 /** Walk SCAN to completion and decode every key into an export dump. */
 export async function exportKeys(
 	client: RedisConnection,
@@ -52,13 +66,19 @@ export async function exportKeys(
 			pattern: options.filter || undefined
 		});
 		cursor = page.cursor;
-		for (const item of page.keys) {
-			if (item.type === 'unknown' || keys.length >= MAX_EXPORT_KEYS) continue;
-			const value = await readKeyValue(client, fromWireValue(item.key), item.type, {
-				count: MAX_EXPORT_ENTRIES
-			});
-			keys.push({ key: item.key, type: item.type, ttl: item.ttl, value });
-		}
+		const wanted = page.keys
+			.filter((item) => item.type !== 'unknown')
+			.slice(0, MAX_EXPORT_KEYS - keys.length);
+		// Issued together, so node-redis pipelines the page.
+		const read = await Promise.all(
+			wanted.map(async (item) => {
+				const value = await readKeyValue(client, fromWireValue(item.key), item.type, {
+					count: MAX_EXPORT_ENTRIES
+				});
+				return { key: item.key, type: item.type, ttl: item.ttl, value: toDumpValue(value) };
+			})
+		);
+		for (const entry of read) keys.push(entry);
 	} while (cursor !== 0 && keys.length < MAX_EXPORT_KEYS);
 	return {
 		format: 'svelteRedisAdmin/1',
@@ -87,6 +107,11 @@ export const importDumpSchema = z.object({
 		.max(MAX_EXPORT_KEYS)
 });
 
+const scoreSchema = z.union([
+	z.number().finite(),
+	z.enum(['inf', '-inf']).transform((score) => (score === 'inf' ? Infinity : -Infinity))
+]);
+
 const valueSchemas = {
 	string: z.object({ type: z.literal('string'), value: wireSchema }),
 	hash: z.object({
@@ -104,7 +129,7 @@ const valueSchemas = {
 	zset: z.object({
 		type: z.literal('zset'),
 		length: z.number(),
-		entries: z.array(z.object({ member: wireSchema, score: z.number().finite() }))
+		entries: z.array(z.object({ member: wireSchema, score: scoreSchema }))
 	}),
 	stream: z.object({
 		type: z.literal('stream'),
@@ -141,7 +166,7 @@ export async function importDump(
 					await setString(client, key, value.value);
 					break;
 				case 'hash':
-					for (const item of value.entries) await hashSetField(client, key, item.field, item.value);
+					await hashSetFields(client, key, value.entries);
 					break;
 				case 'list':
 					await listPush(
@@ -155,11 +180,11 @@ export async function importDump(
 					await setAdd(client, key, value.members);
 					break;
 				case 'zset':
-					for (const item of value.entries)
-						await zSetAdd(client, key, { member: item.member, score: item.score });
+					await zSetAdd(client, key, value.entries);
 					break;
 				case 'stream':
-					for (const item of value.entries) await streamAdd(client, key, item.fields);
+					if (value.entries.length === 0) await streamCreateEmpty(client, key);
+					for (const item of value.entries) await streamAdd(client, key, item.fields, item.id);
 					break;
 			}
 			if (entry.ttl !== undefined && entry.ttl > 0) await expireKey(client, key, entry.ttl);

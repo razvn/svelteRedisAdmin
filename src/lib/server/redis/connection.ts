@@ -11,15 +11,22 @@ export type RedisConnection = Awaited<ReturnType<typeof createConnection>>;
  */
 export async function createConnection(server: ServerConfig, db: number) {
 	if (!Number.isInteger(db) || db < 0) throw new Error(`Invalid database index: ${db}`);
+	// Connections live for one request: fail it at once instead of retrying behind its back.
+	const once = { reconnectStrategy: false as const };
 	const client = createClient({
 		socket: server.path
-			? { path: server.path, tls: server.tls }
+			? { path: server.path, tls: server.tls, ...once }
 			: server.tls
-				? { host: server.host, port: server.port, tls: true as const }
-				: { host: server.host, port: server.port },
+				? { host: server.host, port: server.port, tls: true as const, ...once }
+				: { host: server.host, port: server.port, ...once },
 		username: server.username,
 		password: server.auth,
 		database: db
+	});
+	// Without a listener, a connection lost between two commands (Redis restart, CLIENT KILL) is an
+	// uncaught 'error' event that takes the whole process down. The commands themselves still reject.
+	client.on('error', (caught: Error) => {
+		console.error(`[redis] ${server.path ?? `${server.host}:${server.port}`}: ${caught.message}`);
 	});
 	await client.connect();
 	return client;

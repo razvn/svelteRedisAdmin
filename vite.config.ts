@@ -63,7 +63,7 @@ export default defineConfig({
 			},
 			{
 				// Generated-input round-trip properties (verify-dump-roundtrip skill), run with `pnpm verify:dump`.
-				// Kept out of `unit`/`integration`: they fail on open findings until those are fixed.
+				// Separate from `integration`: thousands of generated cases.
 				extends: './vite.config.ts',
 				test: {
 					name: 'formal',
@@ -74,7 +74,7 @@ export default defineConfig({
 				}
 			},
 			{
-				// Needs `pnpm db:up` (MySQL on :33306, MariaDB on :33307).
+				// Needs `pnpm db:up` (Redis on :33380 and :33381).
 				extends: './vite.config.ts',
 				test: {
 					name: 'integration',

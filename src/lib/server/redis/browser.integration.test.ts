@@ -11,6 +11,7 @@ import {
 	streamAdd
 } from './values.ts';
 import { createKey } from './create-key.ts';
+import { runCommands } from './console.ts';
 import { exportKeys, importDump, importDumpSchema } from './dump.ts';
 
 // Uses db 3 of the dev redis1 instance (127.0.0.1:33380) — tests only touch sra_test:* keys.
@@ -209,6 +210,56 @@ describe.skipIf(!available.ok)('key browser services (integration)', () => {
 		const zset = await readKeyValue(client, kb('sra_test:rt:zset'), 'zset');
 		expect(zset.type === 'zset' && zset.entries[0]).toEqual({ member: text('z'), score: 1.5 });
 		expect(Number(await client.ttl(kb('sra_test:rt:str')))).toBeGreaterThan(0);
+	});
+
+	test('hash fields that are not UTF-8 keep their bytes', async () => {
+		const field = { kind: 'binary' as const, base64: Buffer.from([0xff]).toString('base64') };
+		await hashSetField(client, kb('sra_test:bin:hash'), field, text('v'));
+		expect(await readKeyValue(client, kb('sra_test:bin:hash'), 'hash')).toMatchObject({
+			entries: [{ field, value: text('v') }]
+		});
+	});
+
+	test('the console shows map replies as maps', async () => {
+		await hashSetField(client, kb('sra_test:console:hash'), text('f'), text('v'));
+		const [result] = await runCommands(client, 'HGETALL sra_test:console:hash');
+		expect(result.reply).toEqual({
+			kind: 'map',
+			entries: [
+				[
+					{ kind: 'status', text: 'f' },
+					{ kind: 'status', text: 'v' }
+				]
+			]
+		});
+	});
+
+	test('pages of a sorted set and a stream start at the offset', async () => {
+		const zset = kb('sra_test:offset:zset');
+		const stream = kb('sra_test:offset:stream');
+		for (let i = 0; i < 5; i++) {
+			await zSetAdd(client, zset, { member: text(`m${i}`), score: i });
+			await streamAdd(client, stream, [{ name: text('n'), value: text(String(i)) }], `${i + 1}-0`);
+		}
+		const members = await readKeyValue(client, zset, 'zset', { offset: 2, count: 2 });
+		expect(members).toMatchObject({
+			length: 5,
+			entries: [{ member: text('m2') }, { member: text('m3') }]
+		});
+		const entries = await readKeyValue(client, stream, 'stream', { offset: 3, count: 10 });
+		expect(entries).toMatchObject({ length: 5, entries: [{ id: '4-0' }, { id: '5-0' }] });
+	});
+
+	test('importing a stream over itself is an error, not a duplicate', async () => {
+		const key = kb('sra_test:again:stream');
+		await streamAdd(client, key, [{ name: text('k'), value: text('v') }]);
+		const dump = importDumpSchema.parse(
+			await exportKeys(client, { db: 3, filter: 'sra_test:again:*' })
+		);
+		const result = await importDump(client, dump);
+		expect(result.imported).toBe(0);
+		expect(result.errors[0]).toMatch(/^sra_test:again:stream: /);
+		expect(Number(await client.xLen(key))).toBe(1);
 	});
 
 	test('importDump collects per-key errors without stopping', async () => {
