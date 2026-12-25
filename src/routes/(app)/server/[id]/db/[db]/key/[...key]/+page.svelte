@@ -285,7 +285,7 @@
 						</Table.Header>
 						<Table.Body>
 							{#each data.value.entries as entry, index (index)}
-								{@const fieldText = wireText(entry.field)}
+								{const fieldText = $derived(wireText(entry.field))}
 								<Table.Row>
 									<Table.Cell class="font-mono break-all">
 										{fieldText}
@@ -474,7 +474,7 @@
 						</Table.Header>
 						<Table.Body>
 							{#each data.value.members as member, index (index)}
-								{@const memberText = wireText(member)}
+								{const memberText = $derived(wireText(member))}
 								<Table.Row>
 									<Table.Cell class="font-mono break-all">
 										{memberText}
@@ -547,7 +547,7 @@
 						</Table.Header>
 						<Table.Body>
 							{#each data.value.entries as entry, index (index)}
-								{@const memberText = wireText(entry.member)}
+								{const memberText = $derived(wireText(entry.member))}
 								<Table.Row>
 									<Table.Cell class="font-mono break-all">
 										{memberText}

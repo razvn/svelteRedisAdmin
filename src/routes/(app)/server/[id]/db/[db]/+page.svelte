@@ -255,7 +255,7 @@
 						</p>
 					{:else}
 						{#each treeRows as { node, depth } (node.name)}
-							{@const isExpanded = expanded.has(node.name)}
+							{const isExpanded = $derived(expanded.has(node.name))}
 							<div
 								data-testid="key-tree-node"
 								class="flex items-center gap-2 rounded-lg py-1 pr-2 hover:bg-muted/60"
@@ -290,8 +290,8 @@
 							</div>
 							{#if isExpanded || node.children.length === 0}
 								{#each node.keys as keyText (keyText)}
-									{@const item = keyInfo.get(keyText)}
-									{@const pill = item ? ttlPill(item.ttl) : null}
+									{const item = $derived(keyInfo.get(keyText))}
+									{const pill = $derived(item ? ttlPill(item.ttl) : null)}
 									<div
 										class="flex items-center gap-2 rounded-lg py-1 pr-2 hover:bg-muted/60"
 										style="padding-inline-start: {(depth + 1) * 1.25 + 0.5}rem"
@@ -346,8 +346,8 @@
 							</Table.Header>
 							<Table.Body>
 								{#each data.keys as item, index (wireFormValue(item.key) + index)}
-									{@const keyText = wireText(item.key)}
-									{@const pill = ttlPill(item.ttl)}
+									{const keyText = $derived(wireText(item.key))}
+									{const pill = $derived(ttlPill(item.ttl))}
 									<Table.Row data-testid="key-row">
 										{#if data.canWrite}
 											<Table.Cell>

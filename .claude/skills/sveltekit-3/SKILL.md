@@ -46,7 +46,7 @@ with the svelte MCP `get-documentation` tool (e.g. "Migrating to SvelteKit v3", 
   `asset('x.png')`; `base`/`assets`/`resolveRoute` are removed.
 - `page.url` is read-only — copy with `new URL(page.url.href)` before mutating.
 - `fail(400, ...)` status is now the real HTTP status of enhanced form responses.
-- `use:enhance` on a form whose `action` targets another page navigates there.
+- Attach `enhance` with `{@attach enhance(...)}` (`use:enhance` is deprecated). On a form whose `action` targets another page, it navigates there.
 - Cookies: `cookie` v2; `path` defaults to `/`; ASCII names only.
 - `data-sveltekit-*="false"` (not `'off'`). 204 responses have no body.
 - Remote functions (`*.remote.ts`) are experimental; we use form actions + `+server.ts` endpoints

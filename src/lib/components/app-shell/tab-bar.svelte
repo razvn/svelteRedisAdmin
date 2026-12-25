@@ -60,8 +60,8 @@
 		class="flex items-center gap-0.5 overflow-hidden"
 	>
 		{#each shown as tab (tab.id)}
-			{@const Icon = TAB_ICONS[tab.id] ?? FALLBACK_ICON}
-			{@const active = isTabActive(tab, current)}
+			{const Icon = $derived(TAB_ICONS[tab.id] ?? FALLBACK_ICON)}
+			{const active = $derived(isTabActive(tab, current))}
 			<a
 				href={resolve(bare(hrefFor(tab)))}
 				class={linkClass(active)}
@@ -85,7 +85,7 @@
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
 					{#each overflow as tab (tab.id)}
-						{@const Icon = TAB_ICONS[tab.id] ?? FALLBACK_ICON}
+						{const Icon = $derived(TAB_ICONS[tab.id] ?? FALLBACK_ICON)}
 						<DropdownMenu.Item>
 							{#snippet child({ props })}
 								<a
@@ -112,7 +112,7 @@
 		class="pointer-events-none invisible absolute top-0 left-0 flex h-0 w-max gap-0.5 overflow-hidden"
 	>
 		{#each tabs as tab (tab.id)}
-			{@const Icon = TAB_ICONS[tab.id] ?? FALLBACK_ICON}
+			{const Icon = $derived(TAB_ICONS[tab.id] ?? FALLBACK_ICON)}
 			<span data-measure-tab class={linkClass(false)}>
 				<Icon />
 				{tab.label}
