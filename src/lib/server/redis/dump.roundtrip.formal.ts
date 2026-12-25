@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { RESP_TYPES } from 'redis';
 import { createConnection, type RedisConnection } from './connection.ts';
 import { exportKeys, importDump, importDumpSchema } from './dump.ts';

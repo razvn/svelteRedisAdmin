@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { fromWireValue, toWireValue } from './value.ts';
 import { redisBytes } from './value.arbitraries.ts';
 

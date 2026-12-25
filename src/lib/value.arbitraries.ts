@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 /**
  * fast-check generator of Redis byte strings for the round-trip properties (test-only; never imported by
