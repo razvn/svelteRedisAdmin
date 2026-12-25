@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// Uses the dev config.json (login admin/admin, servers on :33380/:33381).
+// Uses e2e.config.json (login admin/admin, servers on :33380/:33381).
 // Start Redis (`pnpm db:up`) before running: `pnpm test:e2e`.
 
 test.describe('login flow', () => {
@@ -29,7 +29,7 @@ test.describe('login flow', () => {
 	});
 
 	test('shows a restricted user only their servers', async ({ page }) => {
-		// config.json: writer is limited to server 0.
+		// e2e.config.json: writer is limited to server 0.
 		await page.goto('/login');
 		await page.getByLabel('Username').fill('writer');
 		await page.getByLabel('Password').fill('writer');

@@ -16,6 +16,7 @@ export default defineConfig({
 		command: 'pnpm build && pnpm preview --port 4173 --host 127.0.0.1',
 		url: `http://127.0.0.1:${PORT}`,
 		reuseExistingServer: !process.env.CI,
-		timeout: 120_000
+		timeout: 120_000,
+		env: { SRA_CONFIG: process.env.SRA_CONFIG ?? 'e2e/e2e.config.json' }
 	}
 });

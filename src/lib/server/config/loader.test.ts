@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigError, loadConfig, parseConfig } from './loader.ts';
@@ -18,6 +18,14 @@ describe('parseConfig', () => {
 			tls: false
 		});
 		expect(server.name).toBeUndefined();
+	});
+
+	test('accepts config.sample.json, where null means unset', async () => {
+		const url = new URL('../../../../config.sample.json', import.meta.url);
+		const config = parseConfig(JSON.parse(await readFile(url, 'utf8')));
+		expect(config.Servers).toHaveLength(2);
+		expect(config.Servers[0].auth).toBeUndefined();
+		expect(config.Servers[0].filter).toBeUndefined();
 	});
 
 	test('keeps phpRedisAdmin-style keys', () => {

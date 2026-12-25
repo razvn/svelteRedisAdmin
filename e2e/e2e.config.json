@@ -1,0 +1,37 @@
+{
+	"Servers": [
+		{
+			"name": "Dev redis1",
+			"host": "127.0.0.1",
+			"port": 33380,
+			"db": 0,
+			"databases": 16,
+			"separator": ":"
+		},
+		{
+			"name": "Dev redis2",
+			"host": "127.0.0.1",
+			"port": 33381,
+			"db": 0,
+			"databases": 16,
+			"separator": ":"
+		}
+	],
+	"login": [
+		{
+			"username": "admin",
+			"password": "admin",
+			"role": "admin"
+		},
+		{
+			"username": "writer",
+			"password": "writer",
+			"role": "rw",
+			"servers": [0]
+		}
+	],
+	"auth": {
+		"plugin": "config"
+	},
+	"cookieSecret": "e2e-secret-not-for-production"
+}

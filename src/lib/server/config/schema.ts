@@ -59,6 +59,12 @@ const template = z
 		'allowed placeholders: {namespace}, {service}, {label:key}, {annotation:key}'
 	);
 
+/** Optional text; `null` (as in config.sample.json) means unset. */
+const optionalText = z
+	.string()
+	.nullish()
+	.transform((value) => value ?? undefined);
+
 /**
  * One entry of `Servers` — keys follow phpRedisAdmin's `includes.config.php`
  * (`host`, `port`, `auth`, `db`, `filter`, `databases`, `separator`, `name`).
@@ -71,7 +77,7 @@ export const serverSchema = z.object({
 	/** Path to a unix socket (uses `path` instead of `host`/`port`). */
 	path: z.string().trim().min(1).optional(),
 	/** requirepass-style password (`auth` in phpRedisAdmin). */
-	auth: z.string().optional(),
+	auth: optionalText,
 	/** Redis 6+ ACL username. */
 	username: z.string().optional(),
 	/** Database the browser opens by default. */
@@ -79,7 +85,7 @@ export const serverSchema = z.object({
 	/** Shown in the sidebar (`databases`); capped because DBSIZE per db is expensive. */
 	databases: z.number().int().min(1).max(256).default(16),
 	/** Glob filter applied to key listings (`filter`). */
-	filter: z.string().optional(),
+	filter: optionalText,
 	/** Separator used to build key trees (`separator`). */
 	separator: z.string().min(1).default(':'),
 	tls: z.boolean().default(false),

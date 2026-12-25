@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createClient, type RedisClientType } from 'redis';
 
-// Uses the dev config.json (login admin/admin) and the redis1 instance on
+// Uses e2e.config.json (login admin/admin) and the redis1 instance on
 // :33380 (database 0). Seeds its own `sra_e2e:` keys and removes them again, so
 // it does not depend on docker/initdb/seed.sh data. Start Redis (`pnpm db:up`)
 // before running: `pnpm test:e2e`.
