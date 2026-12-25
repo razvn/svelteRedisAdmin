@@ -8,7 +8,7 @@ README/repo (read-only, external).
 ## Stack
 
 SvelteKit (adapter-node), Svelte 5 **runes**, TypeScript strict, Tailwind CSS v4,
-shadcn-svelte (bits-ui 2) + mode-watcher, zod, `redis` (node-redis v5), Vitest, Playwright, pnpm,
+shadcn-svelte (bits-ui 2) + mode-watcher, zod, `redis` (node-redis v6), Vitest, Playwright, pnpm,
 Node >= 22.
 
 ## Folder layout

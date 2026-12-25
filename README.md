@@ -24,7 +24,7 @@ NextAdmin-style dashboard (shared with [svelteMyAdmin](../svelteMyAdmin)).
 ## Stack
 
 SvelteKit 3 (adapter-node), Svelte 5 runes, TypeScript strict, Tailwind CSS v4,
-shadcn-svelte (bits-ui), mode-watcher, zod, node-redis v5, Vitest + Playwright, pnpm.
+shadcn-svelte (bits-ui), mode-watcher, zod, node-redis v6, Vitest + Playwright, pnpm.
 
 ## Getting started
 

@@ -11,7 +11,7 @@ makes sense, with a modern UI and a maintainable test suite.
 | --------------- | --------------------------------------------------------------------- | ----------------------------------------------------- |
 | Framework       | SvelteKit 3, Svelte 5 (runes), TypeScript strict                      | Same stack as svelteMyAdmin; SSR + endpoints          |
 | Runtime         | `@sveltejs/adapter-node`                                              | Redis connections need a long-lived Node server       |
-| Redis driver    | `redis` (node-redis v5)                                               | Official client, SCAN cursor API, all data types, TLS |
+| Redis driver    | `redis` (node-redis v6)                                               | Official client, SCAN cursor API, all data types, TLS |
 | Styling         | Tailwind CSS v4 + shadcn-svelte (bits-ui) + mode-watcher              | Modern look (see `DESIGN.md`), light/dark             |
 | Validation      | `zod` on every form action / endpoint                                 | Typed, testable input handling                        |
 | Tests           | Vitest (unit + component) against a real Redis (Docker :33380/:33381) | Real server behaviour                                 |
